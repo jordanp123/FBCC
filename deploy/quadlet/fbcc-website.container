@@ -1,0 +1,47 @@
+# The nginx static site. Podman-native translation of the `website` service in
+# docker-compose.yaml — same hardened posture (rootless, read-only rootfs,
+# no-new-privileges, all caps dropped, tmpfs scratch, resource limits).
+#
+# No ports are published: nginx listens on :8080 only on the internal backend
+# network, and the tunnel reaches it there. Nothing is exposed on the host.
+[Unit]
+Description=Fords Branch Church of Christ - nginx static site
+
+[Container]
+# Built locally by fbcc-website.build (-> localhost/fbcc-website:latest). Quadlet
+# adds an automatic dependency on fbcc-website-build.service.
+Image=fbcc-website.build
+
+ContainerName=nginx-fbcc
+Network=fbcc-backend.network
+# The Cloudflare tunnel ingress points at this container. The alias keeps the
+# old compose service name ("website") resolving too, so the tunnel's dashboard
+# config keeps working whether it targets nginx-fbcc:8080 or website:8080.
+NetworkAlias=website
+
+# ── Security posture (mirrors docker-compose.yaml) ──
+User=7001:7001
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+# Read-only rootfs, so nginx's writable paths live on tmpfs (same sizes/flags as
+# the compose file). nginx-unprivileged writes its pid to /tmp and caches under
+# /var/cache/nginx.
+Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256M
+Tmpfs=/run:rw,noexec,nosuid,nodev,size=64M
+Tmpfs=/var/cache/nginx:rw,noexec,nosuid,nodev,size=256M
+
+# ── Resource limits (compose deploy.resources.limits) ──
+Memory=256M
+PidsLimit=512
+PodmanArgs=--cpus=1
+
+[Service]
+# Closest systemd equivalent of compose `restart: unless-stopped` — auto-restart
+# on failure, but a manual `systemctl --user stop` stays stopped.
+Restart=always
+
+[Install]
+# Start on boot (needs `loginctl enable-linger <user>` for rootless-at-boot).
+WantedBy=default.target

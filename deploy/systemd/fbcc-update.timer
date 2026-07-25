@@ -1,0 +1,13 @@
+# Runs the updater daily, early morning, with jitter so it isn't exactly on the
+# hour. Persistent=true runs a missed update once the machine is back up (e.g.
+# after being powered off overnight).
+[Unit]
+Description=Daily FBCC website + tunnel update
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

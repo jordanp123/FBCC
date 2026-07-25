@@ -1,0 +1,17 @@
+# One-shot updater: pull the latest site source, rebuild the nginx image
+# (refreshing the base image), recreate the website container, and pull a newer
+# cloudflared image. Driven by fbcc-update.timer; run by hand any time with:
+#   systemctl --user start fbcc-update.service
+#
+# Installed to ~/.config/systemd/user/ (a plain user unit, not a Quadlet).
+[Unit]
+Description=Update FBCC website (git pull + rebuild + restart) and tunnel image
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Repo checkout the updater pulls in. EDIT if you cloned elsewhere (must match
+# the paths in fbcc-website.build).
+Environment=FBCC_REPO=%h/fbccwebsite
+ExecStart=%h/.local/bin/fbcc-update.sh

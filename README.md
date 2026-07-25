@@ -17,7 +17,8 @@ Served by nginx in Docker, published to the internet through a Cloudflare Tunnel
 ├── nginx.conf              # nginx server config (caching, security headers, clean URLs, custom 404)
 ├── Dockerfile              # nginx-unprivileged; copies the webroot read-only (files 444, dirs 755)
 ├── .dockerignore           # allowlist: only files/ and nginx.conf enter the build context
-└── docker-compose.yaml     # website container + cloudflared tunnel container
+├── docker-compose.yaml     # website container + cloudflared tunnel container
+└── deploy/                 # Podman Quadlet units + auto-update timer (see deploy/README.md)
 ```
 
 ## Updating content
@@ -40,6 +41,10 @@ nav-toggle script are duplicated in each HTML file. When changing them, change a
 
 ## Deploying
 
+Two supported ways to run the site on the server — pick one:
+
+### Docker Compose
+
 On the server, from this repo's directory:
 
 ```bash
@@ -48,8 +53,25 @@ docker compose up -d --build
 docker compose exec website nginx -t   # sanity-check the nginx config
 ```
 
-Then in the Cloudflare dashboard: **Caching → Purge Everything** (or at least the
-changed asset URLs), since Cloudflare edge-caches CSS and images.
+### Podman Quadlets (rootless, auto-updating)
+
+For hosts on **Podman 5+** with systemd. Runs the same two containers as
+rootless user services and keeps the site **and** the tunnel updated on a daily
+timer (git pull → rebuild → restart; `podman auto-update` for cloudflared). One
+-time setup:
+
+```bash
+./deploy/install.sh          # then follow the 4 steps it prints
+```
+
+Full details — install, secrets, auto-update, operations — in
+[`deploy/README.md`](deploy/README.md).
+
+---
+
+After either deploy, in the Cloudflare dashboard: **Caching → Purge Everything**
+(or at least the changed asset URLs), since Cloudflare edge-caches CSS and
+images.
 
 ### Secrets
 

@@ -1,0 +1,12 @@
+# FBCC internal network — the website and the tunnel talk over this, but it has
+# NO route to the internet. The website is attached ONLY here, so it can be
+# reached by cloudflared yet can't phone home. Mirrors the compose
+# `networks: { backend: { internal: true } }`.
+#
+# Installed to ~/.config/containers/systemd/ (rootless). Podman names the actual
+# network `systemd-fbcc-backend`.
+[Unit]
+Description=FBCC internal backend network (website <-> tunnel, no egress)
+
+[Network]
+Internal=true

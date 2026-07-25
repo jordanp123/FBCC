@@ -1,0 +1,7 @@
+# FBCC egress network — a normal bridge with outbound access. ONLY cloudflared
+# is attached here, so only the tunnel can reach the internet (the Cloudflare
+# edge). Mirrors the compose `networks: { frontend: {} }`.
+[Unit]
+Description=FBCC egress network (tunnel -> Cloudflare edge)
+
+[Network]

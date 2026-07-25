@@ -1,0 +1,25 @@
+# Builds the nginx site image from the local repo checkout, the Podman-native
+# equivalent of `docker compose build`. The website .container references this
+# via `Image=fbcc-website.build`, so `systemctl --user start fbcc-website`
+# builds the image first, then starts the container.
+#
+# The daily updater (fbcc-update.timer) forces a fresh build by restarting the
+# generated fbcc-website-build.service after `git pull`.
+#
+# ── If you cloned the repo somewhere other than ~/fbccwebsite, edit the two
+#    %h/fbccwebsite paths below (and FBCC_REPO in fbcc-update.service). %h is
+#    the systemd specifier for the invoking user's home directory. ──
+[Unit]
+Description=Build the FBCC nginx website image from the local repo
+
+[Build]
+ImageTag=localhost/fbcc-website:latest
+File=%h/fbccwebsite/Dockerfile
+# The build CONTEXT — the Dockerfile's `COPY files/` and `COPY nginx.conf`
+# resolve against this dir. The repo's .dockerignore still applies, so only
+# files/ and nginx.conf actually enter the context. SetWorkingDirectory also
+# sets the service's WorkingDirectory for us.
+SetWorkingDirectory=%h/fbccwebsite
+# Refresh the nginx base image when upstream publishes a newer one, so rebuilds
+# also absorb base-image security fixes — part of "keep it updated".
+Pull=newer

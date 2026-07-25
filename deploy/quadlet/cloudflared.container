@@ -1,0 +1,45 @@
+# Cloudflare Tunnel — publishes the site to the internet without exposing any
+# host port. Podman-native translation of the `cloudflare_tunnel` service.
+#
+# This container updates itself the canonical Podman way: AutoUpdate=registry
+# lets `podman auto-update` (invoked daily by fbcc-update.timer) pull a newer
+# published image and restart the unit, rolling back automatically on failure.
+[Unit]
+Description=Cloudflare Tunnel for fordsbranch.church
+
+[Container]
+Image=docker.io/cloudflare/cloudflared:latest
+AutoUpdate=registry
+ContainerName=cloudflared-tunnel-FBCC
+
+# Attached to BOTH networks: backend (to reach nginx-fbcc:8080) and frontend
+# (outbound to the Cloudflare edge).
+Network=fbcc-backend.network
+Network=fbcc-frontend.network
+
+# `--no-autoupdate` disables cloudflared's own in-container binary self-update
+# (which can't work on a read-only rootfs anyway) — image updates are handled by
+# AutoUpdate=registry above instead.
+Exec=tunnel --no-autoupdate run
+
+# ── Tunnel token via a Podman secret (kept out of the unit file and off disk in
+#    plaintext). Create it once — see deploy/README.md. cloudflared reads the
+#    TUNNEL_TOKEN env var. ──
+Secret=fbcc-tunnel-token,type=env,target=TUNNEL_TOKEN
+
+# ── Security posture (mirrors docker-compose.yaml) ──
+User=7000:7000
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+# ── Resource limits (compose used cpu_shares: 768) ──
+Memory=256M
+PidsLimit=4096
+PodmanArgs=--cpu-shares=768
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
