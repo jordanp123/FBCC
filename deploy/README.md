@@ -22,14 +22,14 @@ the tunnel **updated automatically** on a daily timer.
 | `systemd/fbcc-update.service` | `~/.config/systemd/user/` | One-shot: pull + rebuild + restart + tunnel update |
 | `systemd/fbcc-update.timer` | `~/.config/systemd/user/` | Runs the updater daily |
 | `bin/fbcc-update.sh` | `~/.local/bin/` | The update script itself |
-| `install.sh` | — | Copies the above into place and reloads systemd |
+| `install.sh` | — | Copies the above into place, points them at your checkout, reloads systemd |
 
 ## Prerequisites
 
 - Podman **5.0 or newer**: `podman --version`
-- This repo cloned to **`~/fbccwebsite`** (i.e. `$HOME/fbccwebsite`). If you
-  cloned it elsewhere, edit the two `%h/fbccwebsite` paths in
-  `quadlet/fbcc-website.build` and `FBCC_REPO` in `systemd/fbcc-update.service`.
+- A clone of this repo. The standard location is **`~/FBCC`**, which is what the
+  shipped units carry — but you do **not** have to use it: `install.sh` points
+  the units at whatever checkout you install from (see below).
 - The Cloudflare tunnel token (the same `TUNNEL_TOKEN` value the compose setup
   reads from `.env`).
 
@@ -40,12 +40,38 @@ the tunnel **updated automatically** on a daily timer.
 ./deploy/install.sh
 ```
 
+### Where the build context comes from
+
+The image is built from a local checkout, so the units need its path — and
+podman fails the build outright if that path isn't a real directory:
+
+```
+Error: context must be a directory: "/home/you/some-old-path"
+```
+
+`install.sh` removes that footgun. It **detects the checkout it was run from**,
+shows it, and lets you confirm or type a different path; every `%h/FBCC` in the
+units it installs is rewritten to your answer, and the invalid-path check runs
+*before* anything is written. Non-interactive forms:
+
+```bash
+./deploy/install.sh --yes                    # accept the detected checkout
+./deploy/install.sh --repo-dir ~/FBCC        # explicit path
+FBCC_REPO_DIR=~/FBCC ./deploy/install.sh     # same, via the environment
+```
+
+Moved or re-cloned the repo? **Re-run `./deploy/install.sh` from the new copy** —
+that's the whole fix. Nothing in `quadlet/` or `systemd/` needs hand-editing.
+(The installed copies under `~/.config` hold the rewritten path; the files in
+git keep the `~/FBCC` default so a hand-copied unit still works for a standard
+checkout.)
+
 Then follow the four steps it prints:
 
 ```bash
 # 1. Store the tunnel token as a Podman secret (kept out of the unit files and
 #    off disk in plaintext). Pull it from your existing .env:
-set -a; . ~/fbccwebsite/.env; set +a
+set -a; . ~/FBCC/.env; set +a
 printf '%s' "$TUNNEL_TOKEN" | podman secret create fbcc-tunnel-token -
 
 # 2. Let the services keep running with no active login session:
@@ -60,8 +86,9 @@ systemctl --user enable --now fbcc-update.timer
 
 ### Validate the units first (optional but recommended)
 
-Before starting anything, you can dry-run the Quadlet generator to catch typos
-or unsupported keys for your exact Podman build:
+`install.sh` already runs this for you when the generator is present, but you
+can dry-run it any time to catch typos or unsupported keys for your exact
+Podman build:
 
 ```bash
 /usr/libexec/podman/quadlet -user -dryrun
@@ -69,6 +96,19 @@ or unsupported keys for your exact Podman build:
 
 It prints the `.service` files Podman will generate (or an error). A clean run
 means the units parse.
+
+### Build fails with `context must be a directory`
+
+The installed units point at a path that no longer exists (repo moved, cloned
+elsewhere, different user). Check what they're using and repoint them:
+
+```bash
+grep -H FBCC ~/.config/containers/systemd/fbcc-website.build \
+             ~/.config/systemd/user/fbcc-update.service
+
+cd /path/to/your/checkout && ./deploy/install.sh   # rewrites both, reloads systemd
+systemctl --user start fbcc-website.service
+```
 
 ## How it works
 

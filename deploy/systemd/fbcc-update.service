@@ -11,7 +11,10 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-# Repo checkout the updater pulls in. EDIT if you cloned elsewhere (must match
-# the paths in fbcc-website.build).
-Environment=FBCC_REPO=%h/fbccwebsite
+# Repo checkout the updater pulls in. Standard location is ~/FBCC;
+# deploy/install.sh rewrites this to the checkout it was run from, so it always
+# matches the paths in fbcc-website.build — no hand-editing needed. Quoted
+# because systemd splits Environment= on whitespace (a path with a space in it
+# would otherwise be truncated).
+Environment="FBCC_REPO=%h/FBCC"
 ExecStart=%h/.local/bin/fbcc-update.sh
