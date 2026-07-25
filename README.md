@@ -64,8 +64,19 @@ timer (git pull → rebuild → restart; `podman auto-update` for cloudflared). 
 ./deploy/install.sh          # then follow the 4 steps it prints
 ```
 
-Full details — install, secrets, auto-update, operations — in
-[`deploy/README.md`](deploy/README.md).
+> **The auto-update here is FBCC's timer, not Podman's.** The
+> `AutoUpdate=registry` line in the Quadlet units is only a *label* — it marks a
+> container as eligible and updates nothing until something runs
+> `podman auto-update`. In this setup that something is `fbcc-update.timer`
+> (step 4 of the install). Podman's own `podman-auto-update.timer` ships
+> **disabled** and this repo never enables it, so **other containers on the host
+> are not being updated** just because FBCC is installed. To cover them, enable
+> it yourself — `systemctl --user enable --now podman-auto-update.timer` for
+> rootless, `sudo systemctl enable --now podman-auto-update.timer` for rootful —
+> and check what's actually eligible with `podman auto-update --dry-run`.
+
+Full details — install, secrets, auto-update scope, operations — in
+[`deploy/README.md`](deploy/README.md#automatic-updates).
 
 ---
 

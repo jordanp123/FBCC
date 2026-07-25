@@ -178,8 +178,17 @@ Next steps (rootless, run as this user):
   3. Build the image and start both containers:
        systemctl --user start fbcc-website.service cloudflared.service
 
-  4. Turn on daily auto-updates:
+  4. Turn on daily auto-updates for FBCC (site + tunnel):
        systemctl --user enable --now fbcc-update.timer
+
+     Heads up: that timer updates THIS project only. The AutoUpdate=registry
+     label in the units does nothing on its own — fbcc-update.timer is what
+     runs 'podman auto-update'. Podman's own podman-auto-update.timer ships
+     DISABLED and is not enabled here, so other containers on this host are
+     not covered. To cover them:
+       systemctl --user enable --now podman-auto-update.timer   # rootless
+       sudo systemctl enable --now podman-auto-update.timer     # rootful
+     See what is actually eligible:  podman auto-update --dry-run
 
   Check:  systemctl --user status fbcc-website cloudflared
   Logs:   journalctl --user -u fbcc-website -u cloudflared -f

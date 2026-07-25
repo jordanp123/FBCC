@@ -20,7 +20,7 @@ the tunnel **updated automatically** on a daily timer.
 | `quadlet/fbcc-website.container` | `~/.config/containers/systemd/` | The nginx site container |
 | `quadlet/cloudflared.container` | `~/.config/containers/systemd/` | The Cloudflare Tunnel container |
 | `systemd/fbcc-update.service` | `~/.config/systemd/user/` | One-shot: pull + rebuild + restart + tunnel update |
-| `systemd/fbcc-update.timer` | `~/.config/systemd/user/` | Runs the updater daily |
+| `systemd/fbcc-update.timer` | `~/.config/systemd/user/` | Runs the updater daily (this is *not* Podman's `podman-auto-update.timer`) |
 | `bin/fbcc-update.sh` | `~/.local/bin/` | The update script itself |
 | `install.sh` | — | Copies the above into place, points them at your checkout, reloads systemd |
 
@@ -80,9 +80,14 @@ loginctl enable-linger "$USER"
 # 3. Build the image and start both containers (the build runs first):
 systemctl --user start fbcc-website.service cloudflared.service
 
-# 4. Turn on daily auto-updates:
+# 4. Turn on daily auto-updates FOR FBCC (site + tunnel):
 systemctl --user enable --now fbcc-update.timer
 ```
+
+> Step 4 covers **this project only**. It does not enable Podman's own
+> `podman-auto-update.timer`, which ships disabled — other containers on this
+> host keep whatever update story they already had. See
+> [Automatic updates](#automatic-updates).
 
 ### Validate the units first (optional but recommended)
 
@@ -135,6 +140,16 @@ systemctl --user start fbcc-website.service
 
 ## Automatic updates
 
+> **If you run other containers on this host, read this section.** Installing
+> FBCC does **not** turn on system-wide Podman auto-updates. The
+> `AutoUpdate=registry` line you'll see in `cloudflared.container` is only a
+> **label** — it marks a container as *eligible* and updates nothing by itself.
+> Something has to actually run `podman auto-update`, and here that something is
+> **`fbcc-update.timer`**, installed by this repo. Podman's own
+> `podman-auto-update.timer` ships **disabled** and this repo never enables it.
+
+### What runs, and when
+
 `fbcc-update.timer` fires daily (~03:30 local, with jitter) and runs
 `fbcc-update.sh`, which:
 
@@ -149,6 +164,85 @@ systemctl --user start fbcc-website.service
 
 If a rebuild fails (e.g. a bad edit to a page), the script aborts **before** the
 running container is touched — the site keeps serving the last-good image.
+
+### What that does and doesn't cover
+
+| What | How it gets updated | Depends on |
+|---|---|---|
+| The site (`localhost/fbcc-website:latest`) | `git pull` → rebuild (`Pull=newer` also refreshes the nginx base image) → recreate container | `fbcc-update.timer` being enabled |
+| The tunnel (`docker.io/cloudflare/cloudflared:latest`) | `podman auto-update` — pulls, restarts on digest change, rolls back on failure | the `AutoUpdate=registry` label (already set) **and** something running `podman auto-update` |
+| **Anything else on the host** | **Nothing in this repo is responsible for it** — see below | you enabling `podman-auto-update.timer` yourself |
+
+Note the website container carries no `AutoUpdate=` key at all. It's a locally
+built image, so there's no registry tag for `podman auto-update` to compare
+against — rebuild-and-restart *is* its update path. `podman auto-update` alone
+will never update the site.
+
+### `podman auto-update` is not scoped to FBCC
+
+`fbcc-update.sh` calls plain `podman auto-update` with no arguments, and that
+command doesn't know or care about this project. It walks **every container in
+this user's Podman that was started by a systemd unit and carries an
+`io.containers.autoupdate` label**. So:
+
+- **Swept in by accident** — another rootless Quadlet container owned by *this
+  same user* with `AutoUpdate=registry` will be pulled and restarted by *our*
+  03:30 run, whether or not you meant to couple it to this repo. And if FBCC is
+  ever removed and the timer with it, those containers silently stop updating.
+- **Not touched at all** — anything under **rootful** Podman
+  (`/etc/containers/systemd/`, run as root), containers owned by a **different
+  user**, containers started with a bare `podman run` (no owning systemd unit →
+  ineligible for auto-update entirely, label or not), and any container without
+  an `AutoUpdate=` key.
+
+Don't treat this repo's timer as the host's update mechanism. It exists to
+update FBCC.
+
+### Covering the rest of the host
+
+Podman ships `podman-auto-update.service` and `podman-auto-update.timer`, and
+every distro leaves the timer **disabled by default** — installing Podman gives
+you the machinery, not the schedule. Enable it yourself:
+
+```bash
+# Rootless — containers owned by your user (~/.config/containers/systemd/)
+systemctl --user enable --now podman-auto-update.timer
+loginctl enable-linger "$USER"    # so it fires with no login session (already done for FBCC)
+
+# Rootful — units in /etc/containers/systemd/, running as root
+sudo systemctl enable --now podman-auto-update.timer
+```
+
+Rootless and rootful are separate worlds: enabling one does nothing for the
+other. Each container you want covered also needs the label and a systemd unit:
+
+```ini
+# in that container's .container Quadlet unit
+AutoUpdate=registry    # track the image's registry tag
+AutoUpdate=local       # …or: restart only when a locally built image changed
+```
+
+Enabling Podman's timer alongside `fbcc-update.timer` is harmless — both call the
+same idempotent `podman auto-update`, so cloudflared just gets its digest checked
+twice a day. But it is **not** a substitute: `podman-auto-update.timer` never
+rebuilds or restarts the website container.
+
+### Verify what's actually armed
+
+```bash
+# Which timers exist and when they next fire — a missing row means "not enabled"
+systemctl --user list-timers 'fbcc-update*' 'podman-auto-update*'
+systemctl --user is-enabled podman-auto-update.timer    # 'disabled' out of the box
+
+# Every container auto-update would consider, and whether an update is pending.
+# This is the real answer to "is my stuff actually being updated?"
+podman auto-update --dry-run
+sudo podman auto-update --dry-run                       # …and for rootful units
+```
+
+`--dry-run` prints a UNIT / CONTAINER / IMAGE / POLICY / UPDATED row per eligible
+container. **A container that isn't in that list is not being auto-updated** —
+either it has no `AutoUpdate=` label or it wasn't started by systemd.
 
 Run an update on demand any time:
 

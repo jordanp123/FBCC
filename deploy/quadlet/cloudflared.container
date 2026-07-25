@@ -2,8 +2,15 @@
 # host port. Podman-native translation of the `cloudflare_tunnel` service.
 #
 # This container updates itself the canonical Podman way: AutoUpdate=registry
-# lets `podman auto-update` (invoked daily by fbcc-update.timer) pull a newer
-# published image and restart the unit, rolling back automatically on failure.
+# lets `podman auto-update` pull a newer published image and restart the unit,
+# rolling back automatically on failure.
+#
+# NOTE: AutoUpdate= is only a LABEL — it marks this container as eligible and
+# updates nothing on its own. Something must actually RUN `podman auto-update`.
+# Here that is fbcc-update.timer, installed by deploy/install.sh — NOT Podman's
+# own podman-auto-update.timer, which ships disabled and this repo never enables.
+# So other containers on this host are not covered. See deploy/README.md
+# ("Automatic updates").
 [Unit]
 Description=Cloudflare Tunnel for fordsbranch.church
 
