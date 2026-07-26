@@ -34,12 +34,25 @@ DropCapability=all
 #   2. This container and cloudflared get disjoint host UID ranges, so keeping
 #      them apart no longer rests on hand-picking 7001 vs 7000.
 # size= is explicit on purpose: auto's own estimate is derived from the image
-# and does not account for User=7001 above, and the range must be larger than
-# that UID. 8192 here + 8192 for the tunnel fits easily inside a default
-# 65536-wide subuid range.
+# and does not account for User=7001 above. The range must cover EVERY UID the
+# container touches — both User= and whatever UIDs are baked into the image. The
+# second half of that is easy to miss and bit us once already: at size=8192 the
+# tunnel died on `chdir to /home/nonroot: Permission denied`, because its
+# distroless base owns that directory as uid 65532, far outside the map, so it
+# resolved to the overflow id instead. 65536 is the full standard UID space, so
+# no image can outgrow it and neither unit has to be re-tuned per base image.
+#
+# Cost of 65536 over 8192 is close to nil: the kernel caps userns *extents*, not
+# range width, and the per-container image chown below is priced by file count,
+# not by how many IDs are mapped.
+#
+# The bill is subuid, not runtime: 65536 here + 65536 for the tunnel needs
+# 131072 allocatable subuids, which EXCEEDS the distro default of 65536. Both
+# units fail to start until /etc/subuid and /etc/subgid are widened — see
+# deploy/README.md ("Requirements").
 # Caveat: auto refuses to start while any container using UserNS=keep-id or
 # UserNS=nomap exists for this user. See deploy/README.md ("Notes").
-UserNS=auto:size=8192
+UserNS=auto:size=65536
 
 # Read-only rootfs, so nginx's writable paths live on tmpfs (same sizes/flags as
 # the compose file). nginx-unprivileged writes its pid to /tmp and caches under

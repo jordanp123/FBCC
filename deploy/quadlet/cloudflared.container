@@ -42,9 +42,15 @@ DropCapability=all
 
 # Private user namespace, as on the website container: the host user's UID is
 # not mapped in, and this container's host UID range is disjoint from the
-# site's. size= has to exceed User=7000 above — see fbcc-website.container for
-# the full rationale.
-UserNS=auto:size=8192
+# site's. size= must cover every UID this container touches — see
+# fbcc-website.container for the full rationale on why 65536 and not less.
+#
+# For THIS image the binding constraint is not User=7000 but the image itself:
+# cloudflared derives from a distroless "nonroot" base whose WORKDIR
+# (/home/nonroot) is owned by uid 65532. At size=8192 that UID falls outside the
+# map, the directory shows up as owned by the overflow id, and crun dies with
+# `chdir to /home/nonroot: Permission denied` before cloudflared ever runs.
+UserNS=auto:size=65536
 
 # ── Resource limits (compose used cpu_shares: 768) ──
 Memory=256M

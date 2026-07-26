@@ -28,9 +28,29 @@ site and the tunnel **updated automatically** on a daily timer.
 ## Prerequisites
 
 - Podman **5.0 or newer**: `podman --version`
-- A **subuid/subgid range of at least 16384** for the user that will own the
-  containers — both units use `UserNS=auto:size=8192`. The distro default of
-  65536 is plenty; check yours with `grep "^$USER:" /etc/subuid /etc/subgid`.
+- A **subuid/subgid range of at least 131072** for the user that will own the
+  containers — both units use `UserNS=auto:size=65536`. **This is more than the
+  distro default of 65536, so you must widen it**; the default fits one
+  container, and the second fails to start. Check yours with:
+
+  ```bash
+  grep "^$USER:" /etc/subuid /etc/subgid
+  ```
+
+  If it reads `you:100000:65536`, replace both entries with a wider range —
+  editing `/etc/subuid` and `/etc/subgid` as root, keeping the start offset and
+  making sure the new span collides with no other line in those files:
+
+  ```
+  you:100000:262144
+  ```
+
+  Then let Podman pick up the new range (it caches the old one):
+
+  ```bash
+  podman system migrate
+  ```
+
   A too-small range shows up as the container failing to start with a mapping
   error. See [Notes](#notes--differences-from-the-compose-setup).
 - A clone of this repo. The standard location is **`~/FBCC`**, which is what the
@@ -305,7 +325,7 @@ systemctl --user restart cloudflared.service
 - **cloudflared self-update is disabled** (`--no-autoupdate`) because it can't
   write to the read-only rootfs anyway; image updates come from
   `AutoUpdate=registry` + the daily `podman auto-update` instead.
-- **Private user namespaces** (`UserNS=auto:size=8192`) — no compose equivalent.
+- **Private user namespaces** (`UserNS=auto:size=65536`) — no compose equivalent.
   Rootless Podman already runs everything in *one* user namespace, but by
   default it maps **container uid 0 to your host uid**, the account that owns
   the checkout, `~/.local/share/containers`, the tunnel secret and `~/.ssh`.
@@ -314,8 +334,17 @@ systemctl --user restart cloudflared.service
   containers land on disjoint host UIDs. Both already run as non-root inside
   (7001 / 7000), so this is a second lock rather than a fix for an open door.
   Three things to know:
-  - `size=` is set explicitly because `auto`'s estimate comes from the image
-    and won't anticipate `User=7001`; the range must exceed that UID.
+  - `size=` is set explicitly because `auto`'s estimate comes from the image and
+    won't anticipate `User=7001`. The range has to cover **every UID the
+    container touches — `User=` *and* the UIDs baked into the image**. That
+    second half is the one that bites: at `size=8192` the tunnel failed with
+    `crun: chdir to /home/nonroot: Permission denied`, because cloudflared's
+    distroless base owns its WORKDIR as uid 65532, outside the map, so it
+    resolved to the overflow id. 65536 is the whole standard UID space, so no
+    image can outgrow it — at the price of needing a widened subuid range
+    ([Requirements](#prerequisites)). Widening the range is deliberately
+    preferred over pinning `WorkingDir=` per image: it can't be invalidated by
+    an upstream base-image change.
   - `auto` won't start while any container of this user's uses
     `UserNS=keep-id` or `UserNS=nomap` — relevant only if you add one later.
   - Without kernel support for idmapped mounts, Podman chowns a private copy
