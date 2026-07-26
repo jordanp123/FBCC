@@ -40,6 +40,12 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all
 
+# Private user namespace, as on the website container: the host user's UID is
+# not mapped in, and this container's host UID range is disjoint from the
+# site's. size= has to exceed User=7000 above — see fbcc-website.container for
+# the full rationale.
+UserNS=auto:size=8192
+
 # ── Resource limits (compose used cpu_shares: 768) ──
 Memory=256M
 PidsLimit=4096

@@ -4,8 +4,9 @@ An alternative to `docker compose` for hosts running **Podman 5.0+** with
 systemd. These [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 units run the site as **rootless user services**, mirroring the security posture
 of `docker-compose.yaml` (read-only rootfs, `no-new-privileges`, all capabilities
-dropped, non-root uid, tmpfs scratch, resource limits) and keep both the site and
-the tunnel **updated automatically** on a daily timer.
+dropped, non-root uid, tmpfs scratch, resource limits) — plus a private user
+namespace per container, which compose had no equivalent for — and keep both the
+site and the tunnel **updated automatically** on a daily timer.
 
 > Docker Compose still works exactly as before — see the main
 > [README](../README.md#deploying). This is a parallel option, not a replacement.
@@ -27,6 +28,11 @@ the tunnel **updated automatically** on a daily timer.
 ## Prerequisites
 
 - Podman **5.0 or newer**: `podman --version`
+- A **subuid/subgid range of at least 16384** for the user that will own the
+  containers — both units use `UserNS=auto:size=8192`. The distro default of
+  65536 is plenty; check yours with `grep "^$USER:" /etc/subuid /etc/subgid`.
+  A too-small range shows up as the container failing to start with a mapping
+  error. See [Notes](#notes--differences-from-the-compose-setup).
 - A clone of this repo. The standard location is **`~/FBCC`**, which is what the
   shipped units carry — but you do **not** have to use it: `install.sh` points
   the units at whatever checkout you install from (see below).
@@ -299,3 +305,23 @@ systemctl --user restart cloudflared.service
 - **cloudflared self-update is disabled** (`--no-autoupdate`) because it can't
   write to the read-only rootfs anyway; image updates come from
   `AutoUpdate=registry` + the daily `podman auto-update` instead.
+- **Private user namespaces** (`UserNS=auto:size=8192`) — no compose equivalent.
+  Rootless Podman already runs everything in *one* user namespace, but by
+  default it maps **container uid 0 to your host uid**, the account that owns
+  the checkout, `~/.local/share/containers`, the tunnel secret and `~/.ssh`.
+  `auto` gives each container its own slice of your subuid range instead, so
+  the host user's UID isn't mapped into the container at all and the two
+  containers land on disjoint host UIDs. Both already run as non-root inside
+  (7001 / 7000), so this is a second lock rather than a fix for an open door.
+  Three things to know:
+  - `size=` is set explicitly because `auto`'s estimate comes from the image
+    and won't anticipate `User=7001`; the range must exceed that UID.
+  - `auto` won't start while any container of this user's uses
+    `UserNS=keep-id` or `UserNS=nomap` — relevant only if you add one later.
+  - Without kernel support for idmapped mounts, Podman chowns a private copy
+    of the image per container: slower first start, more disk. Everything here
+    is tmpfs or a world-readable webroot, so nothing else is affected.
+
+  Running **rootful** instead? Then `auto` needs a `containers:` entry in
+  `/etc/subuid` and `/etc/subgid` (e.g. `containers:2147483647:2147483648`)
+  rather than a per-user range.

@@ -25,6 +25,22 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all
 
+# A private user namespace per container, carved out of this user's own
+# /etc/subuid range. Two things improve on the default rootless mapping:
+#   1. The host user's UID is no longer mapped into the container at all. By
+#      default rootless Podman maps container uid 0 -> your host uid, i.e. the
+#      account owning the repo checkout, the Podman graph root, the tunnel
+#      secret and ~/.ssh. Under auto, uid 0 in here owns nothing out there.
+#   2. This container and cloudflared get disjoint host UID ranges, so keeping
+#      them apart no longer rests on hand-picking 7001 vs 7000.
+# size= is explicit on purpose: auto's own estimate is derived from the image
+# and does not account for User=7001 above, and the range must be larger than
+# that UID. 8192 here + 8192 for the tunnel fits easily inside a default
+# 65536-wide subuid range.
+# Caveat: auto refuses to start while any container using UserNS=keep-id or
+# UserNS=nomap exists for this user. See deploy/README.md ("Notes").
+UserNS=auto:size=8192
+
 # Read-only rootfs, so nginx's writable paths live on tmpfs (same sizes/flags as
 # the compose file). nginx-unprivileged writes its pid to /tmp and caches under
 # /var/cache/nginx.
