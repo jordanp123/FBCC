@@ -73,7 +73,6 @@
   <img
     src="assets/images/sanctuary.webp"
     alt="Fords Branch Church of Christ Sanctuary interior"
-    onerror="this.style.display='none';document.getElementById('hero').classList.add('hero-fallback')"
   />
   <div class="hero-overlay"></div>
   <div class="hero-content">
@@ -140,7 +139,6 @@
         <img
           src="assets/images/pastor-family.jpg"
           alt="Pastor Willie Meade and Family"
-          onerror="this.style.display='none'"
         />
         <div class="pastor-caption">Pastor Willie Meade and Family</div>
       </div>
@@ -258,37 +256,6 @@
           Loading&hellip;
         </p>
         <a id="votd-ref" class="verse-ref" target="_blank" rel="noopener"></a>
-        <script>
-          (function () {
-            var fallbackText = '“For God so loved the world that he gave his one and only Son, that whoever believes in him shall not perish but have eternal life.”';
-            var fallbackRef  = 'John 3:16';
-            var fallbackUrl  = 'https://www.biblegateway.com/passage/?search=John+3:16';
-
-            function setVerse(text, ref, url) {
-              document.getElementById('votd-text').textContent = text;
-              var a = document.getElementById('votd-ref');
-              a.textContent = ref;
-              a.href = url;
-            }
-
-            fetch('https://labs.bible.org/api/?passage=votd&type=json&formatting=plain')
-              .then(function(r) { return r.json(); })
-              .then(function(data) {
-                if (!Array.isArray(data) || data.length === 0) { throw new Error('empty'); }
-                var first = data[0], last = data[data.length - 1];
-                var text = data.map(function(v) { return v.text.trim(); }).join(' ');
-                var ref = first.bookname + ' ' + first.chapter + ':' + first.verse;
-                if (data.length > 1) {
-                  ref += '-' + (last.chapter !== first.chapter ? last.chapter + ':' : '') + last.verse;
-                }
-                setVerse('“' + text + '”', ref,
-                  'https://www.biblegateway.com/passage/?search=' + encodeURIComponent(ref));
-              })
-              .catch(function() {
-                setVerse(fallbackText, fallbackRef, fallbackUrl);
-              });
-          })();
-        </script>
       </div>
 
       <div class="sidebar-card" style="background:var(--navy);border-color:var(--navy);">
@@ -339,13 +306,6 @@
   </div>
 </footer>
 
-<script>
-  const toggle = document.getElementById('navToggle');
-  const nav    = document.getElementById('siteNav');
-  toggle.addEventListener('click', () => {
-    const open = nav.classList.toggle('open');
-    toggle.setAttribute('aria-expanded', open);
-  });
-</script>
+<script src="assets/js/site.js?v=1"></script>
 </body>
 </html>

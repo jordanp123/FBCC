@@ -35,9 +35,15 @@ Served by nginx in Docker, published to the internet through a Cloudflare Tunnel
 > `files/` and deploy — the whole `files/` tree is copied into the image, so no
 > Dockerfile change is needed. Editing an existing file is the same.
 
-The pages share a shell (edit-into-every-page): header/nav, footer, and the small
-nav-toggle script are duplicated in each HTML file. When changing them, change all
-8 pages (including `404.html`, which uses absolute `/...` paths).
+The pages share a shell (edit-into-every-page): header/nav and footer are
+duplicated in each HTML file. When changing them, change all 8 pages (including
+`404.html`, which uses absolute `/...` paths).
+
+**JavaScript lives only in `files/assets/js/site.js`** (nav toggle, verse of the
+day, image fallbacks, Tithe.ly button). The CSP forbids inline script, so an
+inline `<script>` block or `onclick=""`/`onerror=""` attribute added to a page
+will silently not run. Put it in `site.js` instead, then bump `site.js?v=1` in
+every page.
 
 ## Deploying
 
@@ -134,9 +140,14 @@ docker build -t fbcc-test . && docker run --rm -p 127.0.0.1:8080:8080 fbcc-test
   allowlisted. The Tithe.ly give widget and Google Docs/Calendar/Maps embeds are
   covered by `frame-src`; the whole Tithe.ly → Stripe → Plaid → hCaptcha →
   reCAPTCHA payment stack loads *inside* the tithe.ly iframe and answers to
-  Tithe.ly's own CSP, not ours. Because every page relies on inline `<script>`
-  and `style=""`, the policy keeps `'unsafe-inline'`, so it locks down external
-  origins rather than inline injection. To go back to observing (e.g. before
+  Tithe.ly's own CSP, not ours. `script-src` has **no** `'unsafe-inline'`, so
+  injected inline script is blocked; all page JS is in `assets/js/site.js`. It
+  does carry a per-request nonce (`$request_id`) — that is for Cloudflare, which
+  injects an inline bot-detection ("JavaScript Detections") script into every
+  page and stamps it with the nonce it reads from our CSP header. Don't add a
+  Cloudflare "Cache Everything" rule for HTML: a cached page would carry a stale
+  nonce. `style-src` keeps `'unsafe-inline'` (pages use `style=""` throughout,
+  and the Tithe.ly widget injects inline styles). To go back to observing (e.g. before
   adding a new embed), rename the header to `Content-Security-Policy-Report-Only`.
 - `nginx.conf` also hardens requests beyond the headers/CSP above: only `GET` and
   `HEAD` are allowed (anything else returns `405`), `server_tokens off` hides the
