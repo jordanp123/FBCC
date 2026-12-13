@@ -19,7 +19,8 @@ Served by nginx in Docker, published to the internet through a Cloudflare Tunnel
 ├── Dockerfile              # nginx-unprivileged; copies the webroot read-only (files 444, dirs 755)
 ├── .dockerignore           # allowlist: only files/ and nginx.conf enter the build context
 ├── docker-compose.yaml     # website container + cloudflared tunnel container
-└── deploy/                 # Podman Quadlet units + auto-update timer (see deploy/README.md)
+├── deploy/                 # Podman Quadlet units + auto-update timer (see deploy/README.md)
+└── tests/                  # End-to-end checks against the real container (see Testing)
 ```
 
 ## Updating content
@@ -112,6 +113,35 @@ those, build and run the container:
 ```bash
 docker build -t fbcc-test . && docker run --rm -p 127.0.0.1:8080:8080 fbcc-test
 ```
+
+## Testing
+
+`tests/run.sh` builds the image, runs it on `127.0.0.1:18080` with the
+production hardening (uid 7001, read-only, no capabilities), checks it end to
+end, and cleans up after itself. Run it after any change to the pages,
+`site.js`, `nginx.conf` or the `Dockerfile`; it exits non-zero if anything fails.
+
+```bash
+tests/run.sh                  # with Podman
+ENGINE=docker tests/run.sh    # with Docker (needs the buildx plugin)
+tests/run.sh --http-only      # skip the browser half
+tests/run.sh --click-give     # also click Give for real (calls Tithe.ly's API)
+```
+
+- **HTTP** (no browser): every page and asset, clean URLs, the custom 404,
+  blocked dotfiles and script probes, `405` for anything but GET/HEAD, security
+  headers on pages, assets and errors, the CSP (no `'unsafe-inline'`, a fresh
+  nonce per request), cache lifetimes, gzip.
+- **Headless Chromium**: every page loads with no CSP violations, JS errors or
+  failed requests; the Google Docs/Calendar/Maps embeds load; the verse of the
+  day handles quotes, ranges and the John 3:16 fallback (the verse API is faked,
+  so this is deterministic); injected inline `<script>`, `on*=""` handlers and
+  `javascript:` links are blocked while a script carrying the response's nonce
+  (what Cloudflare injects) runs; the image fallbacks; the mobile menu; the Give
+  button is wired up.
+
+Needs `python3` (standard library only), `curl`, Chromium or Chrome, and
+internet access. Screenshots of each page land in `tests/out/` (gitignored).
 
 ## Server / infrastructure notes
 

@@ -10,3 +10,7 @@
 # OS cruft
 .DS_Store
 Thumbs.db
+
+# Test output (screenshots, browser log) from tests/run.sh
+tests/out/
+__pycache__/
