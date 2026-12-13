@@ -69,6 +69,10 @@
         if (!Array.isArray(data) || data.length === 0) { throw new Error('empty'); }
         var first = data[0], last = data[data.length - 1];
         var text = data.map(function (v) { return v.text.trim(); }).join(' ');
+        // Verses that are quoted speech arrive with their own opening (and
+        // sometimes closing) double quote. We wrap the verse in quotes below,
+        // so drop those first or the page shows ““You have heard…
+        text = text.replace(/^[“"]+/, '').replace(/[”"]+$/, '');
         var ref = first.bookname + ' ' + first.chapter + ':' + first.verse;
         if (data.length > 1) {
           ref += '-' + (last.chapter !== first.chapter ? last.chapter + ':' : '') + last.verse;

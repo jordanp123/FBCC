@@ -22,7 +22,11 @@ File=%h/FBCC/Dockerfile
 # resolve against this dir, and it must exist or podman aborts the build with
 # `Error: context must be a directory: <path>`. The repo's .dockerignore still
 # applies, so only files/ and nginx.conf actually enter the context.
-# SetWorkingDirectory also sets the service's WorkingDirectory for us.
+# Given a path, SetWorkingDirectory= is what supplies that context: it becomes
+# the last argument to `podman build`. Despite the key's name it does NOT set
+# the generated service's WorkingDirectory (Quadlet points that at this .build
+# file's own directory), which is harmless: File= and the context are absolute.
+# Check with: /usr/libexec/podman/quadlet -user -dryrun
 SetWorkingDirectory=%h/FBCC
 # Refresh the nginx base image when upstream publishes a newer one, so rebuilds
 # also absorb base-image security fixes — part of "keep it updated".

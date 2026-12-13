@@ -13,6 +13,7 @@ Served by nginx in Docker, published to the internet through a Cloudflare Tunnel
 │   ├── sitemap.xml
 │   └── assets/
 │       ├── css/style.css   # Single stylesheet for the whole site
+│       ├── js/site.js      # All page JavaScript (the CSP forbids inline script)
 │       └── images/
 ├── nginx.conf              # nginx server config (caching, security headers, clean URLs, custom 404)
 ├── Dockerfile              # nginx-unprivileged; copies the webroot read-only (files 444, dirs 755)
@@ -42,8 +43,9 @@ duplicated in each HTML file. When changing them, change all 8 pages (including
 **JavaScript lives only in `files/assets/js/site.js`** (nav toggle, verse of the
 day, image fallbacks, Tithe.ly button). The CSP forbids inline script, so an
 inline `<script>` block or `onclick=""`/`onerror=""` attribute added to a page
-will silently not run. Put it in `site.js` instead, then bump `site.js?v=1` in
-every page.
+will silently not run. Put it in `site.js` instead, then bump the version in
+every page's `<script src="assets/js/site.js?v=2">` (v=2 → v=3, etc.; it is
+cached for a day).
 
 ## Deploying
 
@@ -137,10 +139,12 @@ docker build -t fbcc-test . && docker run --rm -p 127.0.0.1:8080:8080 fbcc-test
   in `Content-Security-Policy-Report-Only` first, and the footprint was mapped
   across every page (front / bulletin / give) before enforcing: the only origin
   the policy would have blocked was the Cloudflare Insights beacon, which is now
-  allowlisted. The Tithe.ly give widget and Google Docs/Calendar/Maps embeds are
-  covered by `frame-src`; the whole Tithe.ly → Stripe → Plaid → hCaptcha →
-  reCAPTCHA payment stack loads *inside* the tithe.ly iframe and answers to
-  Tithe.ly's own CSP, not ours. `script-src` has **no** `'unsafe-inline'`, so
+  allowlisted. The Google Docs/Calendar/Maps embeds are covered by `frame-src`.
+  The Tithe.ly Give button calls Tithe.ly's API (`connect-src`) and today opens
+  give.tithe.ly in a **new tab**, outside our CSP; only if that fails does it
+  fall back to an in-page tithe.ly iframe (`frame-src`), inside which the
+  Stripe → Plaid → hCaptcha → reCAPTCHA payment stack answers to Tithe.ly's own
+  CSP, not ours. `script-src` has **no** `'unsafe-inline'`, so
   injected inline script is blocked; all page JS is in `assets/js/site.js`. It
   does carry a per-request nonce (`$request_id`) — that is for Cloudflare, which
   injects an inline bot-detection ("JavaScript Detections") script into every
