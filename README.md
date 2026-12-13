@@ -188,5 +188,40 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
   nginx version from responses and error pages, and requests for hidden dotfiles
   (`/.git`, `/.env`, …) or common script extensions (`.php`, `.asp`, `.aspx`,
   `.jsp`, `.cgi`, `.sh`, `.py`, `.pl`, `.rb`) are denied with a `404`.
+- **Cloudflare WAF custom rules** (Security → WAF → Custom rules, action
+  **Block**) stop the same probes at the edge, with a Cloudflare `403`, before
+  they reach the tunnel. nginx keeps its own checks as defense in depth. Two
+  rules:
+
+  ```
+  (lower(http.request.uri.path) contains ".php")
+  or (lower(http.request.uri.path) contains ".env")
+  or (lower(http.request.uri.path) contains "wp-")
+  or (lower(http.request.uri.path) contains ".git")
+  or (lower(http.request.uri.path) contains ".conf")
+  or (lower(http.request.uri.path) contains ".asp")
+  or (lower(http.request.uri.path) contains ".jsp")
+  or (lower(http.request.uri.path) contains "/cgi-bin")
+  ```
+
+  ```
+  not http.request.method in {"GET" "HEAD"}
+  ```
+
+  - `contains` matches **anywhere** in the path. Don't give a page or asset a
+    name that contains one of those strings (e.g. `app.config.js` contains
+    `.conf`): it would work locally and in `tests/run.sh`, which never pass
+    through Cloudflare, and then return `403` on the live site.
+  - `lower()` makes the match case-insensitive; without it `/index.PHP` and
+    `/WP-login` got through to the origin.
+  - The method rule does **not** break Cloudflare's own POSTs to our domain:
+    the Web Analytics beacon (`/cdn-cgi/rum`) and bot detection
+    (`/cdn-cgi/challenge-platform/…`). Cloudflare serves genuine ones before
+    custom rules run. Checked in a browser on 2026-12-13: the beacon got `204`
+    and bot detection `200`, while a hand-made POST to the same `/cdn-cgi/rum`
+    got the WAF's `403`. If Security → Events ever shows real visitors blocked
+    on `/cdn-cgi/`, add
+    `and not starts_with(http.request.uri.path, "/cdn-cgi/")` to the method
+    rule.
 - The bulletin Google Doc is publicly readable by design — keep that in mind
   before putting personal details (e.g. prayer-request specifics) in it.
