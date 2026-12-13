@@ -171,6 +171,8 @@ Next steps (rootless, run as this user):
   1. Create the tunnel-token secret once (from your existing .env):
        set -a; . "$BUILD_CONTEXT/.env"; set +a
        printf '%s' "\$TUNNEL_TOKEN" | podman secret create fbcc-tunnel-token -
+     Then remove the plaintext copy (Podman now holds the token):
+       rm "$BUILD_CONTEXT/.env"      # or at least: chmod 600 it
 
   2. Let the services run without an active login session:
        loginctl enable-linger "\$USER"

@@ -1,4 +1,4 @@
-FROM nginxinc/nginx-unprivileged:alpine-slim
+FROM docker.io/nginxinc/nginx-unprivileged:alpine-slim
 
 # Copy the whole webroot read-only: every file lands 444 (read-only, no execute).
 # --chmod applies that mode to directories too, which strips their traverse (x)

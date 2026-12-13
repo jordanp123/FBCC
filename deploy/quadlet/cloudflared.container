@@ -29,9 +29,11 @@ Network=fbcc-frontend.network
 # AutoUpdate=registry above instead.
 Exec=tunnel --no-autoupdate run
 
-# ── Tunnel token via a Podman secret (kept out of the unit file and off disk in
-#    plaintext). Create it once — see deploy/README.md. cloudflared reads the
-#    TUNNEL_TOKEN env var. ──
+# ── Tunnel token via a Podman secret (kept out of the unit file and out of
+#    `podman inspect`). Create it once — see deploy/README.md. cloudflared reads
+#    the TUNNEL_TOKEN env var. The default secret driver still stores it
+#    unencrypted under ~/.local/share/containers/storage/secrets/, so protect
+#    that and delete the source .env once the secret exists. ──
 Secret=fbcc-tunnel-token,type=env,target=TUNNEL_TOKEN
 
 # ── Security posture (mirrors docker-compose.yaml) ──

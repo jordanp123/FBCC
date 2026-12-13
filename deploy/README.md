@@ -96,9 +96,13 @@ Then follow the four steps it prints:
 
 ```bash
 # 1. Store the tunnel token as a Podman secret (kept out of the unit files and
-#    off disk in plaintext). Pull it from your existing .env:
+#    `podman inspect`). Pull it from your existing .env:
 set -a; . ~/FBCC/.env; set +a
 printf '%s' "$TUNNEL_TOKEN" | podman secret create fbcc-tunnel-token -
+#    Note: Podman's default secret driver stores the value UNENCRYPTED under
+#    ~/.local/share/containers/storage/secrets/ (owner-only perms). Once the
+#    secret exists, delete .env on Podman hosts (or at least chmod 600 it) so
+#    the token isn't sitting in a second plaintext copy.
 
 # 2. Let the services keep running with no active login session:
 loginctl enable-linger "$USER"
@@ -315,10 +319,11 @@ systemctl --user restart cloudflared.service
   (no `--user`), and create the secret as root — the units themselves are the same.
 - **Secret, not `.env`.** The tunnel token is a Podman secret (`fbcc-tunnel-token`)
   injected as the `TUNNEL_TOKEN` env var, rather than read from `.env`. The `.env`
-  file is still handy as the source you create the secret from.
-- **`no-new-privileges` is on** here (`NoNewPrivileges=true`). The compose file
-  had it commented out only because the Ubuntu **snap** Docker package couldn't
-  handle it; rootless Podman has no such limitation.
+  file is only needed as the source you create the secret from — delete it (or
+  `chmod 600` it) afterwards.
+- **`no-new-privileges` is on** here (`NoNewPrivileges=true`), as in the
+  compose file. (The Ubuntu **snap** Docker package can't handle it; rootless
+  Podman has no such limitation.)
 - **CPU limits.** `cpus`/`cpu_shares` have no dedicated Quadlet key, so they're
   set via `PodmanArgs=` (`--cpus=1` for the site, `--cpu-shares=768` for the
   tunnel). Memory and pids use the native `Memory=` / `PidsLimit=` keys.

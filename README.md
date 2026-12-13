@@ -117,9 +117,9 @@ docker build -t fbcc-test . && docker run --rm -p 127.0.0.1:8080:8080 fbcc-test
   subdirectory (e.g. `/assets`) returns `403` — an unstyled site with broken
   images, served with `Content-Type: text/html` (a `nosniff` MIME error in the
   browser console) because nginx answers with the HTML error page.
-- `no-new-privileges` is commented out in `docker-compose.yaml` because the Ubuntu
-  **snap** Docker package can't handle it — re-enable it if Docker is ever
-  installed from docker.com or apt instead.
+- `no-new-privileges` is enabled in `docker-compose.yaml`. Note the Ubuntu
+  **snap** Docker package can't handle it — if the stack ever runs on snap
+  Docker, that is the line that will refuse to start.
 - TLS terminates at Cloudflare; the origin only speaks plain HTTP :8080 to the
   tunnel on a private Docker network. HSTS and some security headers are also
   set at the Cloudflare edge. Note the edge **overrides** `Referrer-Policy` to

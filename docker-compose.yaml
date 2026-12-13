@@ -37,7 +37,7 @@ services:
     security_opt:
         - no-new-privileges=true
     restart: unless-stopped
-    command: tunnel run
+    command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN}
     networks:
