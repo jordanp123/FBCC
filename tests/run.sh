@@ -40,6 +40,7 @@ fi
 
 CHROME_PID=""
 PROFILE=""
+CANARY=""
 cleanup() {
   if [ -n "$CHROME_PID" ]; then
     kill "$CHROME_PID" 2>/dev/null || true
@@ -58,6 +59,8 @@ cleanup() {
   fi
   "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
   "$ENGINE" rmi "$IMAGE" >/dev/null 2>&1 || true
+  [ -n "$CANARY" ] && rm -rf "$CANARY"
+  return 0
 }
 trap cleanup EXIT
 
@@ -65,6 +68,14 @@ mkdir -p "$OUT"
 
 echo "==> build image ($ENGINE)"
 "$ENGINE" build -q -t "$IMAGE" "$REPO" >/dev/null
+
+# Canary folder, mounted read-only at /canary/ in the webroot. site_test.py
+# writes real files with blocked names into it (backup.zip, .env, x.php, ...),
+# so the blocked-path checks prove nginx refuses to serve files that exist,
+# not just that they're missing. World-readable: the nginx user (uid 7001)
+# doesn't own it.
+CANARY="$(mktemp -d)"
+chmod 755 "$CANARY"
 
 echo "==> run container on $BASE (uid 7001, read-only, no capabilities)"
 "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
@@ -76,6 +87,7 @@ extra=()
   --tmpfs /run:rw,noexec,nosuid,nodev,size=64M \
   --tmpfs /var/cache/nginx:rw,noexec,nosuid,nodev,size=256M \
   --memory 256M --pids-limit 512 --cpus 1 \
+  -v "$CANARY:/usr/share/nginx/html/canary:ro" \
   "$IMAGE" >/dev/null
 
 for _ in $(seq 1 30); do
@@ -107,7 +119,8 @@ fi
 
 echo "==> run checks"
 status=0
-python3 -B "$HERE/site_test.py" --base "$BASE" --cdp-port "$CDP_PORT" --out "$OUT" "$@" || status=$?
+python3 -B "$HERE/site_test.py" --base "$BASE" --cdp-port "$CDP_PORT" --out "$OUT" \
+  --canary-dir "$CANARY" "$@" || status=$?
 if [ "$status" -ne 0 ]; then
   echo; echo "==> container log (last 20 lines)"
   "$ENGINE" logs --tail 20 "$NAME" 2>&1 | sed 's/^/    /'

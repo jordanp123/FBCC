@@ -35,7 +35,11 @@ Served by nginx in Docker, published to the internet through a Cloudflare Tunnel
 
 > **Adding a *new* file** (a page, image, or any asset): just drop it under
 > `files/` and deploy — the whole `files/` tree is copied into the image, so no
-> Dockerfile change is needed. Editing an existing file is the same.
+> Dockerfile change is needed. Editing an existing file is the same. The
+> exceptions: hidden files (names starting with `.`) and blocked file types
+> (`.zip`, `.sql`, `.log`, `.yml`, `.php`, …) are never served, and a few name
+> fragments are blocked at Cloudflare. See
+> [Server / infrastructure notes](#server--infrastructure-notes).
 
 The pages share a shell (edit-into-every-page): header/nav and footer are
 duplicated in each HTML file. When changing them, change all 8 pages (including
@@ -129,7 +133,8 @@ tests/run.sh --click-give     # also click Give for real (calls Tithe.ly's API)
 ```
 
 - **HTTP** (no browser): every page and asset, clean URLs, the custom 404,
-  blocked dotfiles and script probes, `405` for anything but GET/HEAD, security
+  blocked dotfiles and file types (tested with real files of those names,
+  mounted at `/canary/`), `405` for anything but GET/HEAD, security
   headers on pages, assets and errors, the CSP (no `'unsafe-inline'`, a fresh
   nonce per request), cache lifetimes, gzip.
 - **Headless Chromium**: every page loads with no CSP violations, JS errors or
@@ -186,12 +191,20 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
 - `nginx.conf` also hardens requests beyond the headers/CSP above: only `GET` and
   `HEAD` are allowed (anything else returns `405`), `server_tokens off` hides the
   nginx version from responses and error pages, and requests for hidden dotfiles
-  (`/.git`, `/.env`, …) or common script extensions (`.php`, `.asp`, `.aspx`,
-  `.jsp`, `.cgi`, `.sh`, `.py`, `.pl`, `.rb`) are denied with a `404`.
+  (`/.git`, `/.env`, …) are denied with a `404`. So are these file types, even
+  when such a file exists under `files/`: server-side scripts (`.php`, `.asp`,
+  `.aspx`, `.jsp`, `.cgi`, `.sh`, `.py`, `.pl`, `.rb`) and the backups, dumps,
+  archives, configs and logs scanners look for (`.sql`, `.db`, `.sqlite`,
+  `.bak`, `.old`, `.orig`, `.swp`, `.zip`, `.tar`, `.gz`, `.tgz`, `.7z`,
+  `.rar`, `.yml`, `.yaml`, `.ini`, `.log`). That second list is a safety net
+  for a stray `backup.zip` or `site.sql` left in `files/`, which would
+  otherwise be published. Don't offer a download in one of these formats.
 - **Cloudflare WAF custom rules** (Security → WAF → Custom rules, action
   **Block**) stop the same probes at the edge, with a Cloudflare `403`, before
-  they reach the tunnel. nginx keeps its own checks as defense in depth. Two
+  they reach the tunnel. nginx keeps its own checks as defense in depth. Three
   rules:
+
+  **Probes**: paths that never exist on this site.
 
   ```
   (lower(http.request.uri.path) contains ".php")
@@ -202,10 +215,26 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
   or (lower(http.request.uri.path) contains ".asp")
   or (lower(http.request.uri.path) contains ".jsp")
   or (lower(http.request.uri.path) contains "/cgi-bin")
+  or (http.request.uri.path contains "/." and not starts_with(http.request.uri.path, "/.well-known/"))
+  or (http.request.uri.path.extension in {"sql" "db" "sqlite" "bak" "old" "orig" "swp" "zip" "tar" "gz" "tgz" "7z" "rar" "yml" "yaml" "ini" "log" "sh" "py" "pl" "rb" "cgi"})
   ```
+
+  **Methods**: the site only reads.
 
   ```
   not http.request.method in {"GET" "HEAD"}
+  ```
+
+  **Scanners**: no user agent at all, or a scanning tool's default one.
+
+  ```
+  (http.user_agent eq "")
+  or (lower(http.user_agent) contains "sqlmap")
+  or (lower(http.user_agent) contains "nikto")
+  or (lower(http.user_agent) contains "nuclei")
+  or (lower(http.user_agent) contains "zgrab")
+  or (lower(http.user_agent) contains "masscan")
+  or (lower(http.user_agent) contains "wpscan")
   ```
 
   - `contains` matches **anywhere** in the path. Don't give a page or asset a
@@ -214,6 +243,19 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
     through Cloudflare, and then return `403` on the live site.
   - `lower()` makes the match case-insensitive; without it `/index.PHP` and
     `/WP-login` got through to the origin.
+  - The `/.` line blocks every hidden file or folder at any depth, as nginx's
+    `location ~ /\.` does, not just `.env` and `.git`: `.aws/credentials`,
+    `.ssh/`, `.htaccess`, `.DS_Store`, …. `/.well-known/` is exempt; it is
+    the standard place for files like `security.txt` and domain-verification
+    files.
+  - The extension line uses `http.request.uri.path.extension`: already
+    lowercase, and only the text after the last dot, so it has none of the
+    `contains` false hits. It mirrors nginx's list; the `contains` lines
+    above cover nginx's `.php`, `.asp`, `.aspx` and `.jsp`. Change both lists
+    together.
+  - The scanner rule deliberately leaves out `curl`, `wget` and
+    `python-requests`: blocking them would block your own `curl` checks of the
+    live site, and anyone can change a user agent in one setting.
   - The method rule does **not** break Cloudflare's own POSTs to our domain:
     the Web Analytics beacon (`/cdn-cgi/rum`) and bot detection
     (`/cdn-cgi/challenge-platform/…`). Cloudflare serves genuine ones before
@@ -223,5 +265,30 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
     on `/cdn-cgi/`, add
     `and not starts_with(http.request.uri.path, "/cdn-cgi/")` to the method
     rule.
+- **Cloudflare rate limiting rule** (Security → WAF → Rate limiting rules; the
+  Free plan allows one, counted per IP, with a 10-second period and a
+  10-second block). Requests matching
+
+  ```
+  not starts_with(http.request.uri.path, "/cdn-cgi/")
+  ```
+
+  over **200 per 10 seconds** from one IP → **Block** for 10 seconds. Pages
+  can't be cached at the edge (the CSP nonce, above), and a random `?x=` makes
+  any image miss the cache, so without a limit one looping script sends every
+  request through the tunnel to the server. **Don't lower it much:** on Sunday
+  everyone on the church Wi-Fi shares one IP. A first visit to the home page is
+  about 5 requests (page, CSS, JS, two photos), so 30 people opening it
+  together make about 150. Anyone caught is blocked for only 10 seconds.
+  `/cdn-cgi/` (Cloudflare's own beacon and bot-detection requests) is left out
+  so it never counts against a visitor.
+- The **Cloudflare Free Managed Ruleset** (Security → WAF → Managed rules)
+  should show as deployed; it is on by default.
+- **Deliberately not added**, though hardening guides often suggest them:
+  blocking or challenging other countries (members travel, and attackers use
+  US servers anyway); blocking query strings (Facebook adds `?fbclid=` to every
+  shared link); serving only an allowlist of known paths (every new page would
+  need a WAF edit or return `403` on the live site, and mistyped URLs would get
+  Cloudflare's `403` instead of `404.html`).
 - The bulletin Google Doc is publicly readable by design — keep that in mind
   before putting personal details (e.g. prayer-request specifics) in it.

@@ -3,7 +3,8 @@
 nginx container. Standard library only. Normally started by tests/run.sh,
 which builds the image, runs it hardened and launches Chromium first.
 
-  python3 tests/site_test.py --base http://127.0.0.1:18080 --cdp-port 9333
+  python3 tests/site_test.py --base http://127.0.0.1:18080 --cdp-port 9333 \
+      --canary-dir DIR   # DIR is mounted at /canary/ in the webroot
 
 Prints PASS/FAIL per check and exits non-zero if any check failed. Needs
 internet access: Google Fonts, the Google embeds and Tithe.ly's give.js load
@@ -26,6 +27,13 @@ from cdp import CDP  # noqa: E402
 PAGES = ["/", "/services", "/bulletin", "/events", "/location", "/give", "/contact"]
 SECURITY_HEADERS = ["x-content-type-options", "x-frame-options", "referrer-policy",
                     "permissions-policy", "content-security-policy"]
+
+# Must never be served even though tests/run.sh makes them exist (in the
+# webroot's /canary/): dotfiles and the probe extensions nginx.conf blocks.
+# ".foo.css" checks the dotfile rule wins over the CSS caching rule;
+# "error.LOG" that the extension match ignores case.
+BLOCKED_CANARIES = [".env", ".git/config", ".foo.css", "x.php", "x.py", "index.html.bak",
+                    "backup.zip", "site.tar.gz", "db.sql", "docker-compose.yml", "error.LOG"]
 
 failures = []
 
@@ -75,9 +83,8 @@ def http_checks(base):
     status, _, body = request(base, "GET", "/does-not-exist")
     check("unknown page -> 404 with the custom 404 page",
           status == 404 and b"Page Not Found" in body, status)
-    for path in ["/404.html", "/.git/config", "/.env", "/.foo.css", "/x.php", "/assets/x.py"]:
-        status = request(base, "GET", path)[0]
-        check(f"GET {path} -> 404 (blocked)", status == 404, status)
+    status = request(base, "GET", "/404.html")[0]
+    check("GET /404.html -> 404 (internal only)", status == 404, status)
     status = request(base, "GET", "/assets/")[0]
     check("no directory listing (/assets/ -> 403)", status == 403, status)
     for method in ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"]:
@@ -112,6 +119,24 @@ def http_checks(base):
     check("HTML not given a cache lifetime (nonce must stay fresh)", cc("/") == "", cc("/"))
     enc = request(base, "GET", "/assets/css/style.css", {"Accept-Encoding": "gzip"})[1].get("content-encoding")
     check("CSS is gzipped", enc == "gzip", enc)
+
+
+def canary_checks(base, canary_dir):
+    section("HTTP: blocked files that do exist")
+    for name in ["ok.txt"] + BLOCKED_CANARIES:
+        path = os.path.join(canary_dir, name)
+        parent = os.path.dirname(path)
+        if parent != canary_dir.rstrip("/"):
+            os.makedirs(parent, exist_ok=True)
+            os.chmod(parent, 0o755)
+        with open(path, "w") as f:
+            f.write("canary\n")
+        os.chmod(path, 0o644)  # the nginx user doesn't own it
+    status = request(base, "GET", "/canary/ok.txt")[0]
+    check("control: an ordinary file in /canary/ is served", status == 200, status)
+    for name in BLOCKED_CANARIES:
+        status, _, body = request(base, "GET", "/canary/" + name)
+        check(f"GET /canary/{name} -> 404 (blocked)", status == 404 and b"canary" not in body, status)
 
 
 # ── Browser ───────────────────────────────────────────────────────────────────
@@ -384,11 +409,17 @@ def main():
     ap.add_argument("--http-only", action="store_true", help="skip the browser checks")
     ap.add_argument("--click-give", action="store_true",
                     help="really click Give (contacts Tithe.ly's API, which logs the visit)")
+    ap.add_argument("--canary-dir",
+                    help="host folder mounted at /canary/ in the webroot (tests/run.sh sets it up)")
     args = ap.parse_args()
     base = args.base.rstrip("/")
     os.makedirs(args.out, exist_ok=True)
 
     http_checks(base)
+    if args.canary_dir:
+        canary_checks(base, args.canary_dir)
+    else:
+        print("\nSKIP  blocked-file checks (no --canary-dir; tests/run.sh passes one)")
     if not args.http_only:
         browser_checks(base, args.cdp_port, args.out, args.click_give)
 
