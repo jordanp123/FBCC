@@ -265,9 +265,12 @@ internet access. Screenshots of each page land in `tests/out/` (gitignored).
     on `/cdn-cgi/`, add
     `and not starts_with(http.request.uri.path, "/cdn-cgi/")` to the method
     rule.
-- **Cloudflare rate limiting rule** (Security → WAF → Rate limiting rules; the
-  Free plan allows one, counted per IP, with a 10-second period and a
-  10-second block). Requests matching
+- **Cloudflare rate limiting rule: not deployed, kept ready in case it's
+  needed**, e.g. if one IP ever hammers the site or the server struggles.
+  Until then Cloudflare's always-on DDoS protection still covers large floods.
+  To turn it on: Security → WAF → Rate limiting rules (the Free plan allows
+  one, counted per IP, with a 10-second period and a 10-second block).
+  Requests matching
 
   ```
   not starts_with(http.request.uri.path, "/cdn-cgi/")
